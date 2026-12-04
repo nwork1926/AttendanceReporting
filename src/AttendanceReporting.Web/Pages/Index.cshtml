@@ -1,0 +1,145 @@
+@page
+@model IndexModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Dashboard";
+    var d = Model.Data;
+    var dateStr = Model.Date!.Value.ToString("yyyy-MM-dd");
+    var from30 = Model.Date!.Value.AddDays(-29).ToString("yyyy-MM-dd");
+    string Initials(string? n) => string.IsNullOrWhiteSpace(n) ? "?" :
+        string.Concat(n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0])));
+}
+
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="text-secondary mb-0">Attendance overview for <strong>@Model.Date.Value.ToString("dddd, dd MMMM yyyy")</strong></p>
+  </div>
+  <form method="get" class="d-flex gap-2 align-items-center no-print">
+    <input type="date" name="Date" value="@dateStr" max="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" onchange="this.form.submit()" />
+    <a class="btn btn-primary" href="/Report?From=@dateStr&To=@dateStr&Run=true&Mode=summary"><i class="bi bi-table me-1"></i>Full day report</a>
+  </form>
+</div>
+
+@if (Model.Error != null)
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+else
+{
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-lg-4 col-xxl-2"><div class="kpi"><div class="kpi-icon bg-indigo"><i class="bi bi-people-fill"></i></div><div><div class="kpi-label">Active employees</div><div class="kpi-value">@d.ActiveEmployees</div><div class="kpi-sub">punched in last 30 days</div></div></div></div>
+      <div class="col-6 col-lg-4 col-xxl-2"><div class="kpi"><div class="kpi-icon bg-green"><i class="bi bi-person-check-fill"></i></div><div><div class="kpi-label">Present</div><div class="kpi-value">@d.Present</div><div class="kpi-sub">@d.OnTimePct% on time</div></div></div></div>
+      <div class="col-6 col-lg-4 col-xxl-2"><div class="kpi"><div class="kpi-icon bg-red"><i class="bi bi-person-x-fill"></i></div><div><div class="kpi-label">No punch</div><div class="kpi-value">@d.Absent</div><div class="kpi-sub">active, not seen this day</div></div></div></div>
+      <div class="col-6 col-lg-4 col-xxl-2"><div class="kpi"><div class="kpi-icon bg-amber"><i class="bi bi-alarm-fill"></i></div><div><div class="kpi-label">Late arrivals</div><div class="kpi-value">@d.Late</div><div class="kpi-sub">after office start</div></div></div></div>
+      <div class="col-6 col-lg-4 col-xxl-2"><div class="kpi"><div class="kpi-icon bg-sky"><i class="bi bi-door-open-fill"></i></div><div><div class="kpi-label">No OUT yet</div><div class="kpi-value">@d.StillIn</div><div class="kpi-sub">odd number of punches</div></div></div></div>
+      <div class="col-6 col-lg-4 col-xxl-2"><div class="kpi"><div class="kpi-icon bg-violet"><i class="bi bi-clock-history"></i></div><div><div class="kpi-label">Avg. arrival</div><div class="kpi-value">@d.AvgArrival</div><div class="kpi-sub">first IN of the day</div></div></div></div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-lg-8">
+        <div class="panel"><div class="panel-title">Attendance trend <span>last 14 days</span></div><div class="chart-box"><canvas id="trend"></canvas></div></div>
+      </div>
+      <div class="col-lg-4">
+        <div class="panel"><div class="panel-title">Attendance status <span>last 30 days</span></div><div class="chart-box"><canvas id="status"></canvas></div></div>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-lg-6">
+        <div class="panel"><div class="panel-title">Arrival time distribution <span>last 30 days</span></div><div class="chart-box"><canvas id="hist"></canvas></div></div>
+      </div>
+      <div class="col-lg-6">
+        <div class="panel"><div class="panel-title">Department attendance <span>present on selected day</span></div><div class="chart-box"><canvas id="dept"></canvas></div></div>
+      </div>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-lg-7">
+        <div class="panel">
+          <div class="panel-title">Most late arrivals <span>last 30 days</span></div>
+          @if (d.TopLate.Count == 0) { <p class="text-secondary mb-0">No late arrivals in this period.</p> }
+          else
+          {
+            <div class="tbl-wrap"><table class="table table-sm align-middle mb-0">
+              <thead><tr><th>Employee</th><th>Department</th><th class="text-end">Late days</th><th class="text-end">Total late</th><th class="text-end">Average</th></tr></thead>
+              <tbody>
+              @foreach (var t in d.TopLate)
+              {
+                <tr>
+                  <td><a class="emp-link" href="/Report?Epf=@Uri.EscapeDataString(t.Epf)&From=@from30&To=@dateStr&Run=true&Mode=summary"><span class="avatar">@Initials(t.Name)</span> <strong>@t.Epf</strong> <span class="text-secondary">@t.Name</span></a></td>
+                  <td>@t.Department</td>
+                  <td class="text-end">@t.LateDays</td>
+                  <td class="text-end">@t.TotalLateMinutes min</td>
+                  <td class="text-end">@t.AvgLateMinutes min</td>
+                </tr>
+              }
+              </tbody></table></div>
+          }
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="panel">
+          <div class="panel-title">Latest punches <span>selected day</span></div>
+          @if (d.Recent.Count == 0) { <p class="text-secondary mb-0">No punches recorded on this day.</p> }
+          else
+          {
+            <ul class="feed">
+            @foreach (var r in d.Recent)
+            {
+              <li><span class="avatar">@Initials(r.Name)</span>
+                  <div class="flex-grow-1"><div><strong>@r.Epf</strong> <span class="text-secondary">@r.Name</span></div><div class="small text-secondary">Machine @r.Machine</div></div>
+                  <span class="time">@r.Time.ToString("HH:mm:ss")</span></li>
+            }
+            </ul>
+          }
+        </div>
+      </div>
+    </div>
+}
+
+@section Scripts {
+  @if (Model.Error == null)
+  {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script>
+      const D = @Html.Raw(JsonSerializer.Serialize(new {
+          trendLabels = d.TrendLabels, trendPresent = d.TrendPresent, trendLate = d.TrendLate,
+          histLabels = d.HistLabels, histCounts = d.HistCounts,
+          status = new[] { d.StatusOnTime, d.StatusLate, d.StatusMissing },
+          deptLabels = d.DeptLabels, deptPresent = d.DeptPresent, deptActive = d.DeptActive
+      }));
+      const cs = getComputedStyle(document.body);
+      Chart.defaults.color = cs.getPropertyValue('--muted').trim() || '#6b7280';
+      Chart.defaults.font.family = cs.fontFamily;
+      Chart.defaults.borderColor = 'rgba(128,128,128,.15)';
+      const base = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } };
+
+      new Chart(document.getElementById('trend'), {
+        data: { labels: D.trendLabels, datasets: [
+          { type: 'bar', label: 'Present', data: D.trendPresent, backgroundColor: '#6366f1', borderRadius: 6 },
+          { type: 'line', label: 'Late', data: D.trendLate, borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: .35, pointRadius: 3 }
+        ] },
+        options: { ...base, scales: { y: { beginAtZero: true } } }
+      });
+      new Chart(document.getElementById('status'), {
+        type: 'doughnut',
+        data: { labels: ['On time', 'Late', 'Missing OUT'], datasets: [{ data: D.status, backgroundColor: ['#22c55e', '#f59e0b', '#ef4444'], borderWidth: 0 }] },
+        options: { ...base, cutout: '68%' }
+      });
+      new Chart(document.getElementById('hist'), {
+        type: 'bar',
+        data: { labels: D.histLabels, datasets: [{ label: 'First IN count', data: D.histCounts, backgroundColor: '#38bdf8', borderRadius: 6 }] },
+        options: { ...base, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+      new Chart(document.getElementById('dept'), {
+        type: 'bar',
+        data: { labels: D.deptLabels, datasets: [
+          { label: 'Active (30 days)', data: D.deptActive, backgroundColor: '#c7d2fe', borderRadius: 6 },
+          { label: 'Present', data: D.deptPresent, backgroundColor: '#6366f1', borderRadius: 6 }
+        ] },
+        options: { ...base, indexAxis: 'y', scales: { x: { beginAtZero: true } } }
+      });
+    </script>
+  }
+}

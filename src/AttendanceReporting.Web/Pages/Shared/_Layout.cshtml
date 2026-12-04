@@ -1,0 +1,43 @@
+@{
+    var page = (ViewContext.RouteData.Values["page"]?.ToString() ?? "").Trim('/');
+    string Active(string name) => string.Equals(page, name, StringComparison.OrdinalIgnoreCase) ? "active" : "";
+}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>@ViewData["Title"] · Attendance Reports</title>
+  <script>try { document.documentElement.setAttribute('data-bs-theme', localStorage.getItem('theme') || 'light'); } catch (e) {}</script>
+  @* For an offline internal network, download Bootstrap, Bootstrap Icons and Chart.js into wwwroot/lib and change these links. *@
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+  <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><span class="brand-icon"><i class="bi bi-fingerprint"></i></span><div><div class="brand-name">Attendance</div><div class="brand-sub">Reporting System</div></div></div>
+      <nav class="nav-list">
+        <a class="nav-item @Active("Index")" href="/"><i class="bi bi-speedometer2"></i><span>Dashboard</span></a>
+        <a class="nav-item @Active("Report")" href="/Report"><i class="bi bi-file-earmark-bar-graph"></i><span>Attendance Report</span></a>
+        <a class="nav-item @Active("Employees")" href="/Employees"><i class="bi bi-people"></i><span>Employees</span></a>
+      </nav>
+      <div class="sidebar-foot"><i class="bi bi-shield-lock me-1"></i>Read-only access<br />FingerMachine database</div>
+    </aside>
+    <div class="content">
+      <header class="topbar no-print">
+        <button class="btn btn-icon d-lg-none" id="menuToggle" type="button" aria-label="Menu"><i class="bi bi-list fs-4"></i></button>
+        <div class="topbar-title">@ViewData["Title"]</div>
+        <div class="ms-auto d-flex align-items-center gap-3">
+          <span class="small text-secondary d-none d-md-inline"><i class="bi bi-calendar3 me-1"></i>@DateTime.Now.ToString("ddd, dd MMM yyyy")</span>
+          <button class="btn btn-icon" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"><i class="bi bi-moon-stars"></i></button>
+        </div>
+      </header>
+      <main class="main">@RenderBody()</main>
+    </div>
+  </div>
+  <script src="~/js/site.js" asp-append-version="true"></script>
+  @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

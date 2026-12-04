@@ -1,0 +1,256 @@
+@page "/Report"
+@model ReportModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Attendance Report";
+    string Hm(DateTime? d) => d == null ? "—" : d.Value.ToString("HH:mm");
+    string Dur(int m) => m <= 0 ? "—" : $"{m / 60}h {m % 60:00}m";
+    string Badge(string s) => s switch
+    {
+        "Present" => "st-ok",
+        "Late" => "st-late",
+        "Missing OUT" => "st-miss",
+        _ => "st-none"
+    };
+    string Initials(string? n) => string.IsNullOrWhiteSpace(n) ? "?" :
+        string.Concat(n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0])));
+    var max = Model.Options.MaxScreenRows;
+}
+
+<div class="page-head">
+  <div>
+    <h1>Attendance Report</h1>
+    <p class="text-secondary mb-0">Search by EPF number, or leave it empty for all employees.</p>
+  </div>
+</div>
+
+<div class="panel mb-3 no-print">
+  <form method="get" class="row g-3 align-items-end">
+    <div class="col-md-6 col-xl-2">
+      <label class="form-label" for="Epf">EPF number</label>
+      <div class="input-group"><span class="input-group-text"><i class="bi bi-person-badge"></i></span>
+        <input class="form-control" id="Epf" name="Epf" value="@Model.Epf" placeholder="blank = all" autocomplete="off" /></div>
+    </div>
+    <div class="col-md-3 col-xl-2">
+      <label class="form-label" for="From">From</label>
+      <input type="date" class="form-control" id="From" name="From" value="@Model.From?.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="col-md-3 col-xl-2">
+      <label class="form-label" for="To">To</label>
+      <input type="date" class="form-control" id="To" name="To" value="@Model.To?.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="col-md-6 col-xl-2">
+      <label class="form-label" for="Mode">Report type</label>
+      <select class="form-select" id="Mode" name="Mode">
+        <option value="summary" selected="@(Model.Mode != "raw")">Daily summary</option>
+        <option value="raw" selected="@(Model.Mode == "raw")">Raw transactions</option>
+      </select>
+    </div>
+    <div class="col-md-6 col-xl-2">
+      <div class="form-check form-switch mb-2">
+        <input class="form-check-input" type="checkbox" role="switch" id="AllDates" name="AllDates" value="true" @(Model.AllDates ? "checked" : null) />
+        <label class="form-check-label" for="AllDates">All dates (EPF only)</label>
+      </div>
+    </div>
+    <div class="col-xl-2">
+      <button class="btn btn-primary w-100" type="submit" name="Run" value="true"><i class="bi bi-search me-1"></i>Generate</button>
+    </div>
+    <div class="col-12 d-flex flex-wrap gap-2">
+      <span class="small text-secondary align-self-center">Quick range:</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-range="today">Today</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-range="week">Last 7 days</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-range="month">This month</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-range="lastmonth">Last month</button>
+    </div>
+  </form>
+</div>
+
+@if (Model.Result is { } r)
+{
+    if (r.Error != null)
+    {
+        <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-1"></i>@r.Error</div>
+    }
+    else
+    {
+        foreach (var w in r.Warnings)
+        {
+            <div class="alert alert-warning py-2"><i class="bi bi-exclamation-circle me-1"></i>@w</div>
+        }
+
+        var d = r.Data;
+        var qs = $"epf={Uri.EscapeDataString(Model.Epf ?? "")}&from={Model.From:yyyy-MM-dd}&to={Model.To:yyyy-MM-dd}&allDates={Model.AllDates.ToString().ToLower()}&mode={Model.Mode}";
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="small text-secondary d-flex flex-wrap gap-3">
+            <span><i class="bi bi-calendar3 me-1"></i><strong>@(Model.AllDates ? "All dates" : $"{r.From:dd/MM/yyyy} – {r.To:dd/MM/yyyy}")</strong></span>
+            <span><i class="bi bi-people me-1"></i><strong>@r.EmployeeCount</strong> employee(s)</span>
+            <span><i class="bi bi-clock me-1"></i>Office <strong>@Model.Options.WorkStart.ToString(@"hh\:mm") – @Model.Options.WorkEnd.ToString(@"hh\:mm")</strong></span>
+            <span><i class="bi bi-files me-1"></i>Duplicate threshold <strong>@Model.Options.DuplicateThresholdSeconds s</strong></span>
+          </div>
+          <div class="no-print">
+            <a class="btn btn-success btn-sm" href="/export/excel?@qs"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+            <a class="btn btn-danger btn-sm" href="/export/pdf?@qs"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+          </div>
+        </div>
+
+        @if (r.Employees.Count == 1)
+        {
+            var e = r.Employees[0];
+            <div class="panel profile mb-3">
+              <span class="avatar avatar-lg">@Initials(e.Name)</span>
+              <div>
+                <div class="fs-5 fw-semibold">@e.Name</div>
+                <div class="text-secondary small">EPF <strong>@e.Epf</strong>@(string.IsNullOrWhiteSpace(e.Department) ? "" : " · " + e.Department)@(string.IsNullOrWhiteSpace(e.Title) ? "" : " · " + e.Title)</div>
+              </div>
+            </div>
+        }
+
+        if (Model.Mode == "raw")
+        {
+            var rows = d.Days.SelectMany(x => x.Punches).ToList();
+            <div class="panel">
+              <div class="panel-title">Raw transactions <span>@rows.Count records · IN/OUT calculated, original CHECKTYPE preserved</span></div>
+              @if (rows.Count > max) { <div class="alert alert-info py-2">Showing the first @max rows on screen. Use Excel or PDF for the full list.</div> }
+              <div class="tbl-wrap">
+                <table class="table table-sm table-hover align-middle mb-0">
+                  <thead><tr><th>EPF</th><th>Name</th><th>Date &amp; time</th><th>Calculated</th><th>Original type</th><th>Verify</th><th>Machine</th><th>Serial</th><th>Flag</th></tr></thead>
+                  <tbody>
+                  @foreach (var p in rows.Take(max))
+                  {
+                    <tr class="@(p.Role == PunchRole.Duplicate ? "row-dup" : null)">
+                      <td>@p.Epf</td><td>@p.Name</td>
+                      <td>@p.Raw.CheckTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                      <td>@if (p.Role == PunchRole.In) { <span class="pill pill-in">IN</span> } else if (p.Role == PunchRole.Out) { <span class="pill pill-out">OUT</span> } else { <span class="pill pill-dup">DUP</span> }</td>
+                      <td>@p.Raw.CheckType</td><td>@p.Raw.VerifyCode</td><td>@p.Raw.SensorId</td><td>@p.Raw.Sn</td>
+                      <td>@p.Flag</td>
+                    </tr>
+                  }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+        }
+        else
+        {
+            if (d.Days.Count > 0)
+            {
+              <div class="row g-3 mb-3">
+                <div class="col-6 col-lg-2"><div class="kpi kpi-sm"><div><div class="kpi-label">Days with punches</div><div class="kpi-value">@d.Days.Count(z => z.Status != "No Punch")</div></div></div></div>
+                <div class="col-6 col-lg-2"><div class="kpi kpi-sm"><div><div class="kpi-label">Days without</div><div class="kpi-value">@d.Days.Count(z => z.Status == "No Punch")</div></div></div></div>
+                <div class="col-6 col-lg-2"><div class="kpi kpi-sm"><div><div class="kpi-label">Late days</div><div class="kpi-value text-warning">@d.Days.Count(z => z.LateMinutes > 0)</div><div class="kpi-sub">@d.Days.Sum(z => z.LateMinutes) min total</div></div></div></div>
+                <div class="col-6 col-lg-2"><div class="kpi kpi-sm"><div><div class="kpi-label">Missing OUT</div><div class="kpi-value text-danger">@d.Days.Count(z => z.MissingOut)</div></div></div></div>
+                <div class="col-6 col-lg-2"><div class="kpi kpi-sm"><div><div class="kpi-label">Duplicate days</div><div class="kpi-value">@d.Days.Count(z => z.DuplicateCount > 0)</div></div></div></div>
+                <div class="col-6 col-lg-2"><div class="kpi kpi-sm"><div><div class="kpi-label">Total worked</div><div class="kpi-value">@Dur(d.Days.Sum(z => z.WorkedMinutes))</div></div></div></div>
+              </div>
+            }
+
+            var chartDays = r.Employees.Count == 1 ? d.Days.Where(z => z.FirstIn != null).ToList() : new List<DailyAttendance>();
+            if (chartDays.Count >= 2)
+            {
+              <div class="row g-3 mb-3">
+                <div class="col-lg-6"><div class="panel"><div class="panel-title">Arrival time <span>vs. office start</span></div><div class="chart-box"><canvas id="arrChart"></canvas></div></div></div>
+                <div class="col-lg-6"><div class="panel"><div class="panel-title">Hours worked <span>per day</span></div><div class="chart-box"><canvas id="workChart"></canvas></div></div></div>
+              </div>
+            }
+
+            <div class="panel">
+              <div class="panel-title">Daily attendance summary <span>@d.Days.Count rows</span></div>
+              @if (d.Days.Count > max) { <div class="alert alert-info py-2">Showing the first @max rows on screen. Use Excel or PDF for the full list.</div> }
+              <div class="tbl-wrap">
+                <table class="table table-sm table-hover align-middle mb-0">
+                  <thead><tr><th>EPF</th><th>Name</th><th>Date</th><th>Day</th><th>First IN</th><th>Last OUT</th><th>Late</th><th>Early leave</th><th>Worked</th><th>All punches</th><th>Status</th></tr></thead>
+                  <tbody>
+                  @foreach (var x in d.Days.Take(max))
+                  {
+                    <tr>
+                      <td>@x.Employee.Epf</td><td>@x.Employee.Name</td>
+                      <td>@x.Date.ToString("dd/MM/yyyy")</td><td>@x.Date.ToString("ddd")</td>
+                      <td>@Hm(x.FirstIn)</td>
+                      <td>@(x.MissingOut ? "Missing" : Hm(x.LastOut))</td>
+                      <td>@(x.LateMinutes > 0 ? $"{x.LateMinutes} min" : "—")</td>
+                      <td>@(x.EarlyLeaveMinutes > 0 ? $"{x.EarlyLeaveMinutes} min" : "—")</td>
+                      <td>@Dur(x.WorkedMinutes)</td>
+                      <td>
+                        @foreach (var p in x.Punches)
+                        {
+                          if (p.Role == PunchRole.Duplicate) { <span class="pill pill-dup" title="@p.Flag">DUP @p.Raw.CheckTime.ToString("HH:mm:ss")</span> }
+                          else if (p.Role == PunchRole.In) { <span class="pill pill-in">IN @p.Raw.CheckTime.ToString("HH:mm")</span> }
+                          else { <span class="pill pill-out">OUT @p.Raw.CheckTime.ToString("HH:mm")</span> }
+                        }
+                      </td>
+                      <td><span class="status @Badge(x.Status)">@x.Status</span></td>
+                    </tr>
+                  }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+        }
+
+        @if (d.EmployeesWithoutRecords.Count > 0)
+        {
+            <div class="panel mt-3">
+              <div class="panel-title">Employees with no punches in this period <span>@d.EmployeesWithoutRecords.Count</span></div>
+              <p class="small text-secondary mb-0">@string.Join(", ", d.EmployeesWithoutRecords.Take(200).Select(e => $"{e.Epf} {e.Name}".Trim()))@(d.EmployeesWithoutRecords.Count > 200 ? " …" : "")</p>
+            </div>
+        }
+
+        @if (d.Suspicious.Count > 0)
+        {
+            <div class="panel mt-3">
+              <div class="panel-title text-danger">Suspicious records – excluded from calculations <span>@d.Suspicious.Count</span></div>
+              <div class="tbl-wrap">
+                <table class="table table-sm mb-0">
+                  <thead><tr><th>EPF</th><th>Name</th><th>Date &amp; time</th><th>Type</th><th>Machine</th><th>Serial</th></tr></thead>
+                  <tbody>
+                  @foreach (var s in d.Suspicious.Take(200))
+                  {
+                    <tr><td>@s.Epf</td><td>@s.Name</td><td>@s.Raw.CheckTime.ToString("yyyy-MM-dd HH:mm:ss")</td><td>@s.Raw.CheckType</td><td>@s.Raw.SensorId</td><td>@s.Raw.Sn</td></tr>
+                  }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+        }
+    }
+}
+
+@section Scripts {
+  @if (Model.Result is { Error: null } rr && rr.Employees.Count == 1 && Model.Mode != "raw")
+  {
+    var cd = rr.Data.Days.Where(z => z.FirstIn != null).ToList();
+    if (cd.Count >= 2)
+    {
+      <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+      <script>
+        const R = @Html.Raw(JsonSerializer.Serialize(new {
+            labels = cd.Select(z => z.Date.ToString("dd MMM")).ToList(),
+            arrival = cd.Select(z => Math.Round(z.FirstIn!.Value.TimeOfDay.TotalMinutes, 0)).ToList(),
+            start = Model.Options.WorkStart.TotalMinutes,
+            worked = cd.Select(z => Math.Round(z.WorkedMinutes / 60.0, 2)).ToList()
+        }));
+        const cs = getComputedStyle(document.body);
+        Chart.defaults.color = cs.getPropertyValue('--muted').trim() || '#6b7280';
+        Chart.defaults.font.family = cs.fontFamily;
+        Chart.defaults.borderColor = 'rgba(128,128,128,.15)';
+        const hhmm = v => String(Math.floor(v / 60)).padStart(2, '0') + ':' + String(Math.round(v % 60)).padStart(2, '0');
+        new Chart(document.getElementById('arrChart'), {
+          type: 'line',
+          data: { labels: R.labels, datasets: [
+            { label: 'First IN', data: R.arrival, borderColor: '#6366f1', backgroundColor: '#6366f1', tension: .3, pointRadius: 3 },
+            { label: 'Office start', data: R.labels.map(() => R.start), borderColor: '#ef4444', borderDash: [6, 4], pointRadius: 0 }
+          ] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.dataset.label + ': ' + hhmm(c.parsed.y) } } },
+                     scales: { y: { ticks: { callback: v => hhmm(v) } } } }
+        });
+        new Chart(document.getElementById('workChart'), {
+          type: 'bar',
+          data: { labels: R.labels, datasets: [{ label: 'Hours worked', data: R.worked, backgroundColor: '#22c55e', borderRadius: 6 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+        });
+      </script>
+    }
+  }
+}
